@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chalk Rush</title>
+<meta name="claude:search" content="Chalk Rush is a multiplayer draw and guess party game for up to 30 players. One player draws a secret word while the others type guesses and score points.">
+<link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Nunito:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#1f5446;--panel:#f7f5ea;--ink:#17332b;--top:#fff;--hi:#ffd84d;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f2a23;--panel:#1c3a32;--ink:#eef3ea;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f2a23;--panel:#1c3a32;--ink:#eef3ea;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px Nunito,system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:12px}
+h1{font:44px 'Gochi Hand',cursive;color:var(--top);margin:4px 0 10px}
+.box{background:var(--panel);border-radius:8px;padding:12px}
+input,button{font:inherit;padding:9px 12px;border-radius:6px;border:2px solid var(--ink);background:var(--panel);color:var(--ink)}
+button{background:var(--hi);color:#17332b;font-weight:800;cursor:pointer}
+#game{display:grid;grid-template-columns:190px 1fr 240px;gap:10px}
+@media(max-width:800px){#game{grid-template-columns:1fr}#mid{order:-1}}
+[hidden]{display:none!important}
+canvas{width:100%;aspect-ratio:4/3;background:#fff;border-radius:6px;touch-action:none;display:block}
+#word{font:28px 'Gochi Hand',cursive;margin-bottom:6px;letter-spacing:2px}
+#tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#tools button{width:34px;height:34px;padding:0}
+#list,#log{max-height:420px;overflow:auto}
+#log{height:340px;overflow-wrap:anywhere}
+form{display:flex;gap:6px;flex-wrap:wrap}form input{flex:1;min-width:0}
+.row{display:flex;justify-content:space-between;padding:3px 0;gap:6px}
+</style></head><body><main>
+<h1>Chalk Rush</h1>
+<div id="join" class="box">
+<form id="jf"><input id="nm" maxlength="14" placeholder="Your name" required><input id="rc" maxlength="8" placeholder="Room code"><button>Join room</button><button id="mk">Create room</button></form>
+<p id="msg">Create a room and share its code, or enter a friend’s code to join. Up to 30 per room.</p></div>
+<div id="game" hidden>
+<div class="box"><p>Room code: <b id="code"></b></p><b id="count"></b><div id="list"></div></div>
+<div class="box" id="mid"><div id="word"></div><canvas id="cv" width="800" height="600"></canvas>
+<div id="tools"></div><p><button id="start">Start game</button></p></div>
+<div class="box"><div id="log"></div><form id="gf"><input id="g" maxlength="40" placeholder="Type your guess" autocomplete="off"><button>Send</button></form></div>
+</div></main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $=i=>document.getElementById(i),sock=io();
+let uid,g={list:[]},strokes=[],color="#17332b",width=5,cur=null,end=0,last=0;
+const cv=$("cv"),cx=cv.getContext("2d"),drawing=()=>g.state=="play"&&g.drawer==uid;
+function say(t){const d=document.createElement("div");d.textContent=t;$("log").append(d);$("log").scrollTop=1e6}
+$("jf").onsubmit=e=>{e.preventDefault();const make=e.submitter&&e.submitter.id=="mk",code=$("rc").value.trim();
+if(!make&&!code){$("msg").textContent="Enter a room code, or press Create room.";return}
+sock.emit("join",{name:$("nm").value.trim(),code,make},a=>{if(a.error){$("msg").textContent=a.error;return}
+uid=a.id;$("code").textContent=a.code;$("join").hidden=true;$("game").hidden=false})};
+sock.on("say",say);
+sock.on("disconnect",()=>say("Connection lost. Reload to rejoin."));
+sock.on("state",s=>{g=s;end=Date.now()+s.left*1000;render()});
+sock.on("board",a=>{strokes=a;cur=null;paint()});
+sock.on("stroke",(i,s)=>{strokes[i]=s;paint()});
+function render(){const a=[...g.list].sort((x,y)=>y.score-x.score);
+$("count").textContent=a.length+" / 30 players";
+$("list").replaceChildren(...a.map(p=>{const d=document.createElement("div"),n=document.createElement("span"),s=document.createElement("b");d.className="row";
+n.textContent=(p.draw?"✏️ ":p.solved?"✅ ":"")+p.n+(p.id==uid?" (you)":"");s.textContent=p.score;d.append(n,s);return d}));
+let w="Waiting for the host to start";
+if(g.state=="play")w=(drawing()?"Draw: ":"")+g.word+" · "+Math.max(0,Math.ceil((end-Date.now())/1000))+"s · round "+g.round+"/3";
+else if(g.state=="over"&&a.length)w="Game over! Winner: "+a[0].n;
+$("word").textContent=w;$("tools").hidden=!drawing();$("start").hidden=g.state=="play"||g.host!=uid}
+setInterval(()=>{if(g.state=="play")render()},1000);
+$("start").onclick=()=>sock.emit("start");
+$("gf").onsubmit=e=>{e.preventDefault();sock.emit("guess",$("g").value);$("g").value=""};
+function paint(){cx.clearRect(0,0,800,600);cx.lineCap=cx.lineJoin="round";
+for(const s of strokes){const[c,w,...p]=s.split(",");cx.strokeStyle=c;cx.lineWidth=w;cx.beginPath();cx.moveTo(p[0],p[1]);for(let i=0;i<p.length;i+=2)cx.lineTo(p[i],p[i+1]);cx.stroke()}}
+const pt=e=>{const r=cv.getBoundingClientRect();return[Math.round((e.clientX-r.left)*800/r.width),Math.round((e.clientY-r.top)*600/r.height)]};
+const send=()=>sock.emit("stroke",strokes.length-1,cur);
+cv.onpointerdown=e=>{if(!drawing()||strokes.length>=300)return;cv.setPointerCapture(e.pointerId);cur=[color,width,...pt(e)].join();strokes.push(cur);paint();send()};
+cv.onpointermove=e=>{if(!cur||!drawing())return;cur+=","+pt(e).join();strokes[strokes.length-1]=cur;paint();if(Date.now()-last>60){last=Date.now();send()}};
+cv.onpointerup=cv.onpointercancel=()=>{if(cur&&drawing())send();cur=null};
+for(const c of ["#17332b","#e23b3b","#f08a24","#f2c500","#2e9e4f","#2b6fe0","#8b46c9","#8a5a33","#ffffff"]){const b=document.createElement("button");b.style.background=c;b.title=c=="#ffffff"?"Eraser":"Colour";b.onclick=()=>{color=c;width=c=="#ffffff"?30:5};$("tools").append(b)}
+for(const[l,t,f] of [["↶","Undo",()=>strokes.pop()],["🗑","Clear",()=>strokes=[]]]){const b=document.createElement("button");b.textContent=l;b.title=t;b.onclick=()=>{f();cur=null;paint();sock.emit("board",strokes)};$("tools").append(b)}
+</script></body></html>
